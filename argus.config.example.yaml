@@ -1,0 +1,73 @@
+version: 1
+profile: god
+
+qualityGate:
+  failOn: high
+  minimumScore: 90
+  allowSkippedRequiredChecks: false
+
+execution:
+  # Project scripts can execute arbitrary code. Enable only for repositories you trust.
+  trustProject: false
+  timeoutMs: 900000
+  concurrency: 3
+
+commands:
+  lint: auto
+  typecheck: auto
+  test: auto
+  coverage: auto
+  build: auto
+
+web:
+  enabled: auto
+  baseUrl: http://127.0.0.1:3000
+  startCommand: auto
+  routeLimit: 30
+  browsers: [chromium, firefox, webkit]
+  viewports:
+    - { name: mobile, width: 375, height: 812 }
+    - { name: tablet, width: 768, height: 1024 }
+    - { name: desktop, width: 1440, height: 1000 }
+  accessibilityStandard: wcag22aa
+  visualRegression: true
+  updateSnapshots: false
+  lighthouse:
+    enabled: true
+    performance: 85
+    accessibility: 100
+    bestPractices: 95
+    seo: 90
+
+api:
+  enabled: auto
+  specification: auto
+  baseUrl: null
+  safeMethodsOnly: true
+
+intelligence:
+  # Explicit opt-in: this sends selected source and screenshot evidence to the configured model.
+  enabled: false
+  model: gpt-5.6-sol
+  reasoningEffort: xhigh
+  maximumFiles: 30
+  maximumScreenshots: 4
+
+repair:
+  enabled: false
+  provider: openai
+  model: gpt-5.6-sol
+  reasoningEffort: xhigh
+  maxIterations: 3
+  minimumImprovement: 1
+  denyPaths:
+    - .git/**
+    - .env
+    - .env.*
+    - '**/*.pem'
+    - '**/*.key'
+    - '**/secrets/**'
+
+reporters:
+  directory: .argus/reports
+  formats: [console, html, json, sarif]

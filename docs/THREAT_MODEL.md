@@ -21,11 +21,15 @@ Argus assumes the target repository, its dependencies, scripts, logs, screenshot
 | Patch escapes repository | Absolute paths and `..` traversal are rejected before `git apply --check` |
 | Destructive endpoint crawl | Browser crawler excludes destructive-looking routes; API runtime probes default to parameter-free GET/HEAD only |
 | Secret leakage in reports | Built-in secret evidence is redacted; reports should still be handled as internal security artifacts |
+| Customer content retained by QA | Strict mode denies configured data paths, withholds DOM text and raw logs, disables screenshots, and sanitizes reports before writing |
+| Browser leaks data to analytics/CDNs | Strict mode permits only the tested origin and explicit allowlisted origins |
+| CI credentials inherited by project tools | Strict mode starts trusted project commands with a minimal environment instead of inheriting runner secrets |
 | False assurance | Skipped required checks fail by default; semantic findings include confidence; documentation states non-conformance limits |
 
 ## Deployment guidance
 
 - Run external pull requests in ephemeral workers with no production credentials.
+- Use strict privacy with synthetic staging data for ordinary QA.
 - Keep CI permissions read-only except the SARIF upload permission.
 - Place repair in a manual, separately approved workflow and review its diff.
 - Use organization-approved data controls before enabling `--ai` on proprietary code.

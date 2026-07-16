@@ -12,6 +12,28 @@ execution:
   timeoutMs: 900000
   concurrency: 3
 
+privacy:
+  # Strict is zero-key, same-origin, evidence-redacted and local-only.
+  mode: strict
+  redactEvidence: true
+  captureScreenshots: false
+  storeArtifacts: false
+  allowExternalNetwork: false
+  allowedOrigins: []
+  denyPaths:
+    - '**/.env'
+    - '**/.env.*'
+    - '**/secrets/**'
+    - '**/private-data/**'
+    - '**/customer-data/**'
+    - '**/transcripts/**'
+    - '**/recordings/**'
+    - '**/uploads/**'
+    - '**/exports/**'
+    - '**/backups/**'
+    - '**/*.pem'
+    - '**/*.key'
+
 commands:
   lint: auto
   typecheck: auto
@@ -30,10 +52,10 @@ web:
     - { name: tablet, width: 768, height: 1024 }
     - { name: desktop, width: 1440, height: 1000 }
   accessibilityStandard: wcag22aa
-  visualRegression: true
+  visualRegression: false
   updateSnapshots: false
   lighthouse:
-    enabled: true
+    enabled: false
     performance: 85
     accessibility: 100
     bestPractices: 95
@@ -46,7 +68,7 @@ api:
   safeMethodsOnly: true
 
 intelligence:
-  # Explicit opt-in: this sends selected source and screenshot evidence to the configured model.
+  # Optional and incompatible with strict privacy. No key is required while disabled.
   enabled: false
   model: gpt-5.6-sol
   reasoningEffort: xhigh

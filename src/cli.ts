@@ -10,7 +10,7 @@ import { runRepairLoop } from './repair/loop.js';
 import { writeReports } from './reporters/index.js';
 import type { Profile } from './core/types.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 interface CliOptions {
@@ -20,6 +20,7 @@ interface CliOptions {
   trustProject?: boolean;
   baseUrl?: string;
   intelligence?: boolean;
+  privacyMode?: 'strict' | 'standard';
   updateSnapshots?: boolean;
   verbose: boolean;
   force: boolean;
@@ -31,7 +32,7 @@ ${chalk.bold('Argus QA')} ${chalk.gray(`v${VERSION}`)} — nothing escapes
 
 Usage:
   argus init [--root PATH] [--force]
-  argus scan [--profile smoke|balanced|god] [--trust] [--url URL] [--ai]
+  argus scan [--profile smoke|balanced|god] [--trust] [--url URL] [--local-only]
   argus repair [--profile god] [--trust] [--url URL] [--ai]
   argus baseline [--profile god] [--trust] [--url URL]
   argus doctor [--root PATH]
@@ -42,15 +43,19 @@ Options:
   --profile NAME     smoke, balanced, or god
   --trust            Permit execution of project-owned scripts
   --url URL          Web application base URL
-  --ai               Opt in to uploading selected evidence for semantic review
+  --local-only       Enforce zero-key strict privacy mode (the default)
+  --privacy MODE     strict (local-only) or standard
+  --ai               Optional: upload selected evidence for semantic review; requires standard privacy
   --verbose          Print execution progress
   --force            Allow init to replace an existing configuration
   --version          Print version
   --help             Print this help
 
 Safety:
+  Scans default to strict local-only mode and do not require an OpenAI API key.
   Project scripts can execute arbitrary code. Argus runs them only with --trust or
-  execution.trustProject: true. Model review is separately opt-in with --ai.
+  execution.trustProject: true. Model review is separately opt-in with --ai and
+  cannot run in strict privacy mode.
 `;
 }
 
@@ -70,6 +75,14 @@ function parseArguments(arguments_: string[]): { command: string; options: CliOp
     } else if (argument === '--trust') options.trustProject = true;
     else if (argument === '--url') options.baseUrl = queue.shift() ?? '';
     else if (argument === '--ai') options.intelligence = true;
+    else if (argument === '--local-only') {
+      options.privacyMode = 'strict';
+      options.intelligence = false;
+    } else if (argument === '--privacy') {
+      const mode = queue.shift();
+      if (!mode || !['strict', 'standard'].includes(mode)) throw new Error('--privacy must be strict or standard.');
+      options.privacyMode = mode as 'strict' | 'standard';
+    }
     else if (argument === '--verbose') options.verbose = true;
     else if (argument === '--force') options.force = true;
     else if (argument === '--help' || argument === '-h') command = 'help';
@@ -112,7 +125,8 @@ async function doctor(options: CliOptions): Promise<void> {
   const rows: Array<[string, string]> = [
     ['Node.js', diagnostics[0] || process.version],
     ['Git', diagnostics[1] || 'not available'],
-    ['OPENAI_API_KEY', process.env.OPENAI_API_KEY ? 'configured' : 'not configured (AI review/repair disabled)'],
+    ['Privacy mode', config.privacy.mode],
+    ['OpenAI', process.env.OPENAI_API_KEY ? 'optional key configured' : 'not needed for local QA'],
     ['Project trust', config.execution.trustProject ? 'enabled' : 'disabled'],
     ['Web URL', config.web.baseUrl],
     ['Profile', config.profile],
@@ -131,10 +145,12 @@ async function execute(command: string, options: CliOptions): Promise<void> {
     ...(options.trustProject !== undefined ? { trustProject: options.trustProject } : {}),
     ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
     ...(options.intelligence !== undefined ? { intelligence: options.intelligence } : {}),
+    ...(options.privacyMode !== undefined ? { privacyMode: options.privacyMode } : {}),
     repair,
     updateSnapshots: baseline,
   });
   if (repair && !config.execution.trustProject) throw new Error('Repair requires --trust because it applies and verifies source changes.');
+  if (repair && config.privacy.mode === 'strict') throw new Error('AI repair is optional and unavailable in strict local-only mode. Use scan for zero-key QA.');
   const log = options.verbose ? (message: string): void => { process.stderr.write(`${chalk.gray('argus')} ${message}\n`); } : (): void => undefined;
   let report = await scanProject(config, { log });
   if (repair) {

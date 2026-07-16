@@ -12,6 +12,7 @@ import { apiContractCheck } from '../checks/api-contract.js';
 import { webExperienceCheck } from '../checks/web-experience.js';
 import { semanticReviewCheck } from '../checks/semantic-review.js';
 import { result } from '../checks/helpers.js';
+import { privacyIgnoreGlobs, protectCheckResults, protectDiscovery } from './privacy.js';
 
 export interface ScanOptions {
   log?: (message: string) => void;
@@ -49,7 +50,10 @@ export async function scanProject(config: ArgusConfig, options: ScanOptions = {}
   const id = runId(started);
   const artifactsDirectory = path.resolve(config.root, '.argus', 'runs', id);
   await mkdir(artifactsDirectory, { recursive: true });
-  const discovery = await discoverStack(config.root);
+  const discovery = await discoverStack(config.root, privacyIgnoreGlobs(config));
+  if (discovery.webBaseUrl && config.web.baseUrl === 'http://127.0.0.1:3000') {
+    config.web.baseUrl = discovery.webBaseUrl;
+  }
   const context: CheckContext = {
     config,
     discovery,
@@ -85,7 +89,7 @@ export async function scanProject(config: ArgusConfig, options: ScanOptions = {}
     }
   }
 
-  const uniqueChecks = deduplicate(checks);
+  const uniqueChecks = deduplicate(protectCheckResults(checks, config));
   const findings = uniqueChecks.flatMap((check) => check.findings);
   const finished = new Date();
   return {
@@ -94,9 +98,9 @@ export async function scanProject(config: ArgusConfig, options: ScanOptions = {}
     startedAt: started.toISOString(),
     finishedAt: finished.toISOString(),
     durationMs: finished.getTime() - started.getTime(),
-    root: config.root,
+    root: config.privacy.mode === 'strict' ? '.' : config.root,
     profile: config.profile,
-    discovery,
+    discovery: protectDiscovery(discovery, config),
     config: redactConfig(config),
     checks: uniqueChecks,
     findings,

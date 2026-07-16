@@ -9,10 +9,20 @@ describe('loadConfig', () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'argus-config-'));
     const config = await loadConfig({ root });
     expect(config.execution.trustProject).toBe(false);
+    expect(config.privacy.mode).toBe('strict');
+    expect(config.privacy.captureScreenshots).toBe(false);
     expect(config.intelligence.enabled).toBe(false);
     expect(config.repair.enabled).toBe(false);
     expect(config.qualityGate.failOn).toBe('high');
     expect(config.web.accessibilityStandard).toBe('wcag22aa');
+  });
+
+  it('keeps external AI opt-in incompatible with strict privacy', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'argus-config-'));
+    await expect(loadConfig({ root, intelligence: true })).rejects.toThrow('Strict privacy mode');
+    const config = await loadConfig({ root, intelligence: true, privacyMode: 'standard' });
+    expect(config.intelligence.enabled).toBe(true);
+    expect(config.privacy.mode).toBe('standard');
   });
 
   it('applies god profile and CLI overrides over YAML', async () => {

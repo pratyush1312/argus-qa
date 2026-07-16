@@ -23,6 +23,14 @@ async function readJson<T>(file: string): Promise<T | undefined> {
   }
 }
 
+async function readText(file: string): Promise<string> {
+  try {
+    return await readFile(file, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
 function inferPackageManager(files: Set<string>): StackDiscovery['packageManager'] {
   if (files.has('pnpm-lock.yaml')) return 'pnpm';
   if (files.has('yarn.lock')) return 'yarn';
@@ -54,12 +62,12 @@ function detectFrameworks(dependencies: Record<string, string>): string[] {
     .map(([, framework]) => framework))];
 }
 
-export async function discoverStack(root: string): Promise<StackDiscovery> {
+export async function discoverStack(root: string, additionalIgnoreGlobs: string[] = []): Promise<StackDiscovery> {
   const files = await fg(['**/*', '**/.*'], {
     cwd: root,
     onlyFiles: true,
     dot: true,
-    ignore: ignored,
+    ignore: [...ignored, ...additionalIgnoreGlobs],
     followSymbolicLinks: false,
   });
   const fileSet = new Set(files);
@@ -67,6 +75,7 @@ export async function discoverStack(root: string): Promise<StackDiscovery> {
   const frameworks = new Set<string>();
   const manifests: string[] = [];
   const commands: Record<string, string> = {};
+  let webBaseUrl: string | undefined;
   const packageManager = inferPackageManager(fileSet);
 
   const extensions: Record<string, string> = {
@@ -103,11 +112,36 @@ export async function discoverStack(root: string): Promise<StackDiscovery> {
   }
 
   if (fileSet.has('pyproject.toml') || fileSet.has('requirements.txt')) {
-    manifests.push(fileSet.has('pyproject.toml') ? 'pyproject.toml' : 'requirements.txt');
+    const pythonManifest = fileSet.has('pyproject.toml') ? 'pyproject.toml' : 'requirements.txt';
+    manifests.push(pythonManifest);
     commands.test ??= 'python -m pytest';
     if (fileSet.has('pyproject.toml')) {
       commands.lint ??= 'ruff check .';
       commands.typecheck ??= 'mypy .';
+    }
+    const dependencyText = await readText(path.join(root, pythonManifest));
+    const appPy = fileSet.has('app.py') ? await readText(path.join(root, 'app.py')) : '';
+    if (/(^|[\s"'])dash(?:[<=>~!\s"']|\[|$)/im.test(dependencyText) || /(?:from|import)\s+dash\b/.test(appPy)) {
+      frameworks.add('Plotly Dash');
+      if (fileSet.has('app.py')) commands.start ??= 'python app.py';
+      webBaseUrl = 'http://127.0.0.1:8050';
+    }
+    if (/(^|[\s"'])streamlit(?:[<=>~!\s"']|\[|$)/im.test(dependencyText)) {
+      frameworks.add('Streamlit');
+      if (fileSet.has('app.py')) commands.start ??= 'streamlit run app.py';
+      webBaseUrl = 'http://127.0.0.1:8501';
+    }
+    if (/(^|[\s"'])fastapi(?:[<=>~!\s"']|\[|$)/im.test(dependencyText)) {
+      frameworks.add('FastAPI');
+      webBaseUrl ??= 'http://127.0.0.1:8000';
+    }
+    if (/(^|[\s"'])flask(?:[<=>~!\s"']|\[|$)/im.test(dependencyText)) {
+      frameworks.add('Flask');
+      webBaseUrl ??= 'http://127.0.0.1:5000';
+    }
+    if (/(^|[\s"'])django(?:[<=>~!\s"']|\[|$)/im.test(dependencyText)) {
+      frameworks.add('Django');
+      webBaseUrl ??= 'http://127.0.0.1:8000';
     }
   }
   if (fileSet.has('go.mod')) {
@@ -144,7 +178,10 @@ export async function discoverStack(root: string): Promise<StackDiscovery> {
   if (fileSet.has('Jenkinsfile')) ciProviders.push('Jenkins');
   if (fileSet.has('azure-pipelines.yml')) ciProviders.push('Azure Pipelines');
 
-  const webFrameworks = new Set(['Next.js', 'React', 'Vue', 'Nuxt', 'Svelte', 'SvelteKit', 'Angular', 'Remix']);
+  const webFrameworks = new Set([
+    'Next.js', 'React', 'Vue', 'Nuxt', 'Svelte', 'SvelteKit', 'Angular', 'Remix',
+    'Plotly Dash', 'Streamlit', 'FastAPI', 'Flask', 'Django',
+  ]);
   const hasWebApp = [...frameworks].some((framework) => webFrameworks.has(framework))
     || files.some((file) => /(^|\/)index\.html$/i.test(file));
 
@@ -156,6 +193,7 @@ export async function discoverStack(root: string): Promise<StackDiscovery> {
     commands,
     hasWebApp,
     ...(commands.start ? { webStartCommand: commands.start } : {}),
+    ...(webBaseUrl ? { webBaseUrl } : {}),
     apiSpecifications,
     testFiles,
     sourceFiles,

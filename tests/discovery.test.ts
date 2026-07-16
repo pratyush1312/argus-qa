@@ -37,4 +37,25 @@ describe('discoverStack', () => {
     expect(discovery.commands.test).toBe('go test ./...');
     expect(discovery.commands.build).toBe('go build ./...');
   });
+
+  it('detects Plotly Dash and its conventional local server', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'argus-discovery-'));
+    await writeFile(path.join(root, 'requirements.txt'), 'dash==3.0.0\nplotly==6.0.0\npytest\n');
+    await writeFile(path.join(root, 'app.py'), 'from dash import Dash\napp = Dash(__name__)\napp.run()\n');
+    const discovery = await discoverStack(root);
+    expect(discovery.frameworks).toContain('Plotly Dash');
+    expect(discovery.webStartCommand).toBe('python app.py');
+    expect(discovery.webBaseUrl).toBe('http://127.0.0.1:8050');
+    expect(discovery.hasWebApp).toBe(true);
+  });
+
+  it('does not discover source inside privacy-denied paths', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'argus-discovery-'));
+    await mkdir(path.join(root, 'transcripts'));
+    await writeFile(path.join(root, 'main.py'), 'print("safe")\n');
+    await writeFile(path.join(root, 'transcripts', 'customer.py'), 'CUSTOMER = "private"\n');
+    const discovery = await discoverStack(root, ['**/transcripts/**']);
+    expect(discovery.sourceFiles).toContain('main.py');
+    expect(discovery.sourceFiles).not.toContain('transcripts/customer.py');
+  });
 });

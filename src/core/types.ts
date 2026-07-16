@@ -18,6 +18,7 @@ export type Category = (typeof CATEGORIES)[number];
 export type Confidence = 'high' | 'medium' | 'low';
 export type CheckStatus = 'passed' | 'failed' | 'skipped' | 'error';
 export type Profile = 'smoke' | 'balanced' | 'god';
+export type PrivacyMode = 'strict' | 'standard';
 
 export interface SourceLocation {
   path: string;
@@ -68,6 +69,7 @@ export interface StackDiscovery {
   commands: Record<string, string>;
   hasWebApp: boolean;
   webStartCommand?: string;
+  webBaseUrl?: string;
   apiSpecifications: string[];
   testFiles: string[];
   sourceFiles: string[];
@@ -104,6 +106,15 @@ export interface ArgusConfig {
     trustProject: boolean;
     timeoutMs: number;
     concurrency: number;
+  };
+  privacy: {
+    mode: PrivacyMode;
+    denyPaths: string[];
+    redactEvidence: boolean;
+    captureScreenshots: boolean;
+    storeArtifacts: boolean;
+    allowExternalNetwork: boolean;
+    allowedOrigins: string[];
   };
   commands: Record<string, string | 'auto' | 'off'>;
   web: {

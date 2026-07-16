@@ -4,6 +4,7 @@ import fg from 'fast-glob';
 import type { CheckContext, CheckResult, Finding, Severity } from '../core/types.js';
 import { finding } from '../utils/fingerprint.js';
 import { discoveryIgnoreGlobs } from '../core/discovery.js';
+import { privacyIgnoreGlobs } from '../core/privacy.js';
 import { result } from './helpers.js';
 
 const sourceGlobs = [
@@ -122,7 +123,7 @@ export async function staticAnalysisCheck(context: CheckContext): Promise<CheckR
     cwd: context.config.root,
     onlyFiles: true,
     dot: true,
-    ignore: discoveryIgnoreGlobs,
+    ignore: [...discoveryIgnoreGlobs, ...privacyIgnoreGlobs(context.config)],
     followSymbolicLinks: false,
   });
   const findings: Finding[] = [];

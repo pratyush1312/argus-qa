@@ -23,6 +23,30 @@ const configSchema = z.object({
     timeoutMs: z.number().int().min(1_000).max(3_600_000).default(900_000),
     concurrency: z.number().int().min(1).max(16).default(3),
   }).prefault({}),
+  privacy: z.object({
+    mode: z.enum(['strict', 'standard']).default('strict'),
+    denyPaths: z.array(z.string()).default([
+      '**/.env',
+      '**/.env.*',
+      '**/secrets/**',
+      '**/private-data/**',
+      '**/customer-data/**',
+      '**/transcripts/**',
+      '**/recordings/**',
+      '**/uploads/**',
+      '**/exports/**',
+      '**/backups/**',
+      '**/*.pem',
+      '**/*.key',
+      '**/*.p12',
+      '**/*.pfx',
+    ]),
+    redactEvidence: z.boolean().default(true),
+    captureScreenshots: z.boolean().default(false),
+    storeArtifacts: z.boolean().default(false),
+    allowExternalNetwork: z.boolean().default(false),
+    allowedOrigins: z.array(z.url()).default([]),
+  }).prefault({}),
   commands: z.record(z.string(), z.string()).default({}),
   web: z.object({
     enabled: z.union([z.boolean(), z.literal('auto')]).default('auto'),
@@ -144,6 +168,7 @@ export interface LoadConfigOptions {
   repair?: boolean;
   intelligence?: boolean;
   updateSnapshots?: boolean;
+  privacyMode?: 'strict' | 'standard';
 }
 
 export async function loadConfig(options: LoadConfigOptions): Promise<ArgusConfig> {
@@ -171,11 +196,21 @@ export async function loadConfig(options: LoadConfigOptions): Promise<ArgusConfi
   if (options.baseUrl !== undefined) cliOverride.web = { baseUrl: options.baseUrl, enabled: true };
   if (options.repair !== undefined) cliOverride.repair = { enabled: options.repair };
   if (options.intelligence !== undefined) cliOverride.intelligence = { enabled: options.intelligence };
+  if (options.privacyMode !== undefined) cliOverride.privacy = { mode: options.privacyMode };
   if (options.updateSnapshots !== undefined) {
     cliOverride.web = mergeDeep((cliOverride.web as Record<string, unknown> | undefined) ?? {}, { updateSnapshots: options.updateSnapshots });
   }
 
   const parsed = configSchema.parse(mergeDeep(withProfile, cliOverride));
+  if (parsed.privacy.mode === 'strict' && parsed.intelligence.enabled === true) {
+    throw new Error('Strict privacy mode cannot enable external AI review. Use the zero-key deterministic scan or explicitly select privacy.mode: standard.');
+  }
+  if (parsed.privacy.mode === 'strict') {
+    parsed.intelligence.enabled = false;
+    parsed.web.visualRegression = false;
+    parsed.web.updateSnapshots = false;
+    parsed.web.lighthouse.enabled = false;
+  }
   return { ...parsed, root };
 }
 

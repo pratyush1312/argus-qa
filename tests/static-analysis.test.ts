@@ -49,4 +49,13 @@ element.innerHTML = input;
     expect(ids).toContain('hygiene-lockfile');
     expect(ids).toContain('hygiene-env:.env');
   });
+
+  it('never reads source content from strict privacy deny paths', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'argus-static-'));
+    await mkdir(path.join(root, 'transcripts'));
+    await writeFile(path.join(root, 'safe.ts'), 'export const safe = true;\n');
+    await writeFile(path.join(root, 'transcripts', 'customer.ts'), 'const leaked = "AKIAABCDEFGHIJKLMNOP";\n');
+    const check = await staticAnalysisCheck(await contextFor(root));
+    expect(check.findings.some((item) => item.location?.path.includes('transcripts'))).toBe(false);
+  });
 });

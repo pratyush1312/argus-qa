@@ -1,7 +1,7 @@
 {
   "name": "argus-qa",
-  "version": "0.1.0",
-  "description": "Evidence-driven, full-spectrum autonomous QA for code, APIs, security, UI, UX, accessibility and performance.",
+  "version": "0.2.0",
+  "description": "Local-first, privacy-preserving QA for code, APIs, security, UI, UX, accessibility and performance.",
   "type": "module",
   "bin": {
     "argus": "dist/cli.js"
@@ -29,6 +29,7 @@
     "test:watch": "vitest",
     "verify": "npm run lint && npm run typecheck && npm run test && npm run build",
     "setup:browsers": "playwright install chromium firefox webkit",
+    "prepare": "npm run build",
     "prepublishOnly": "npm run verify"
   },
   "keywords": [
@@ -50,12 +51,14 @@
     "fast-glob": "^3.3.3",
     "lighthouse": "13.4.0",
     "minimatch": "^10.0.3",
-    "openai": "^6.2.0",
     "pixelmatch": "^7.1.0",
     "playwright": "^1.55.0",
     "pngjs": "^7.0.0",
     "yaml": "^2.8.1",
     "zod": "^4.1.5"
+  },
+  "optionalDependencies": {
+    "openai": "^6.2.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.35.0",

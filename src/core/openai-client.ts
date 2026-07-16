@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import OpenAI from 'openai';
 
 export interface StructuredRequest {
   model: string;
@@ -22,6 +21,12 @@ function mediaType(file: string): 'image/png' | 'image/jpeg' | 'image/webp' {
 
 export async function requestStructuredJson<T>(request: StructuredRequest): Promise<T> {
   if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY is required for model-powered review or repair.');
+  let OpenAI: typeof import('openai').default;
+  try {
+    ({ default: OpenAI } = await import('openai'));
+  } catch {
+    throw new Error('The optional openai package is not installed. Reinstall Argus with optional dependencies to use external AI review.');
+  }
   const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   const userContent: Array<Record<string, unknown>> = [{ type: 'input_text', text: request.prompt }];
   for (const screenshot of request.screenshots ?? []) {

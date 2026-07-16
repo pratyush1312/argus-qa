@@ -36,6 +36,15 @@ export async function supplyChainCheck(context: CheckContext): Promise<CheckResu
   if (!context.config.execution.trustProject) {
     return skipped('supply-chain', 'Dependency vulnerability audit', started, 'Dependency audit requires --trust because package-manager configuration can execute code.', true);
   }
+  if (context.config.privacy.mode === 'strict' && !context.config.privacy.allowExternalNetwork) {
+    return skipped(
+      'supply-chain',
+      'Dependency vulnerability audit',
+      started,
+      'Remote package-registry audit is disabled by strict privacy mode; lockfile and manifest hygiene remain local.',
+      false,
+    );
+  }
 
   const manager = context.discovery.packageManager ?? 'npm';
   const commands: Record<string, string> = {

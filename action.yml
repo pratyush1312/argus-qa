@@ -1,0 +1,64 @@
+name: Argus Local-Only QA
+description: Zero-key, privacy-first code, API, UI, UX, accessibility and security QA
+author: Argus QA contributors
+
+inputs:
+  profile:
+    description: smoke, balanced, or god
+    required: false
+    default: god
+  privacy:
+    description: strict keeps evidence local and redacted; standard enables richer artifacts
+    required: false
+    default: strict
+  trust:
+    description: Permit the checked-out project to run its own lint, test, build, and start scripts
+    required: false
+    default: 'true'
+  url:
+    description: Optional running web application URL
+    required: false
+    default: ''
+  config:
+    description: Optional Argus YAML configuration path relative to the project root
+    required: false
+    default: ''
+  install-browsers:
+    description: Install Chromium, Firefox, and WebKit before the scan
+    required: false
+    default: 'true'
+  verbose:
+    description: Print detailed execution progress
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Install Argus dependencies
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm ci --ignore-scripts
+    - name: Build Argus
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm run build
+    - name: Install browser engines
+      if: ${{ inputs.install-browsers == 'true' }}
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npx playwright install --with-deps chromium firefox webkit
+    - name: Run local-only QA
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/dist/action-runner.js"
+      env:
+        ARGUS_INPUT_PROFILE: ${{ inputs.profile }}
+        ARGUS_INPUT_PRIVACY: ${{ inputs.privacy }}
+        ARGUS_INPUT_TRUST: ${{ inputs.trust }}
+        ARGUS_INPUT_URL: ${{ inputs.url }}
+        ARGUS_INPUT_CONFIG: ${{ inputs.config }}
+        ARGUS_INPUT_VERBOSE: ${{ inputs.verbose }}
+
+branding:
+  icon: eye
+  color: purple

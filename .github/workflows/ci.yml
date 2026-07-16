@@ -36,3 +36,14 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+
+  action-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          profile: smoke
+          privacy: strict
+          trust: 'true'
+          install-browsers: 'false'

@@ -22,5 +22,7 @@ describe('scan engine', () => {
     expect(report.checks.map((check) => check.id)).toEqual(expect.arrayContaining(['static-analysis', 'repository-hygiene', 'api-contract', 'web-experience']));
     expect(report.summary.checks.skipped).toBeGreaterThan(0);
     expect(report.runId).toMatch(/^\d{14}-[a-f0-9]{6}$/);
+    expect(report.root).toBe('.');
+    expect(report.discovery.root).toBe('.');
   });
 });

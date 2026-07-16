@@ -73,11 +73,28 @@ async function ensureServer(context: CheckContext): Promise<ServerHandle> {
   const command = configured === 'auto' ? context.discovery.webStartCommand : configured;
   if (!command || !context.config.execution.trustProject) return { owned: false };
   context.log(`Starting web application: ${command}`);
+  const strictEnvironment = context.config.privacy.mode === 'strict';
   const child = execaCommand(command, {
     cwd: context.config.root,
     shell: true,
     reject: false,
-    env: { CI: 'true', NODE_ENV: 'test', ARGUS_QA: '1', FORCE_COLOR: '0' },
+    extendEnv: !strictEnvironment,
+    env: {
+      ...(strictEnvironment ? {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        TMPDIR: process.env.TMPDIR,
+        LANG: process.env.LANG ?? 'C.UTF-8',
+      } : {}),
+      CI: 'true',
+      NODE_ENV: 'test',
+      ARGUS_QA: '1',
+      FORCE_COLOR: '0',
+      DO_NOT_TRACK: '1',
+      NEXT_TELEMETRY_DISABLED: '1',
+      GATSBY_TELEMETRY_DISABLED: '1',
+      NUXT_TELEMETRY_DISABLED: '1',
+    },
     ...(context.signal ? { cancelSignal: context.signal } : {}),
   });
   void child.catch(() => undefined);
@@ -93,8 +110,8 @@ function impactSeverity(impact: AxeViolation['impact']): Severity {
   return 'low';
 }
 
-async function collectHeuristics(page: Page): Promise<PageHeuristics> {
-  return page.evaluate(() => {
+async function collectHeuristics(page: Page, includeText: boolean): Promise<PageHeuristics> {
+  return page.evaluate(({ revealText }) => {
     const selectorFor = (element: Element): string => {
       if (element.id) return `#${CSS.escape(element.id)}`;
       const tag = element.tagName.toLowerCase();
@@ -115,22 +132,22 @@ async function collectHeuristics(page: Page): Promise<PageHeuristics> {
         selector: selectorFor(element),
         width: Math.round(rectangle.width),
         height: Math.round(rectangle.height),
-        text: (element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 80),
+        text: revealText ? (element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 80) : '',
       }];
     });
     return {
-      title: document.title.trim(),
+      title: document.title.trim() ? (revealText ? document.title.trim() : '[present]') : '',
       lang: document.documentElement.lang.trim(),
       hasViewportMeta: Boolean(document.querySelector('meta[name="viewport"]')),
       horizontalOverflow: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
       domNodes: document.querySelectorAll('*').length,
       headings: [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].map((heading) => ({
         level: Number(heading.tagName[1]),
-        text: (heading.textContent || '').trim().slice(0, 100),
+        text: revealText ? (heading.textContent || '').trim().slice(0, 100) : '',
       })),
       smallTargets: smallTargets.slice(0, 50),
     };
-  });
+  }, { revealText: includeText });
 }
 
 function heuristicFindings(route: string, viewport: string, data: PageHeuristics): Finding[] {
@@ -163,7 +180,7 @@ function heuristicFindings(route: string, viewport: string, data: PageHeuristics
     const previous = data.headings[index - 1];
     const current = data.headings[index];
     if (previous && current && current.level > previous.level + 1) {
-      add('a11y-heading-order', 'Heading hierarchy skips a level', `Heading level jumps from h${previous.level} to h${current.level} near “${current.text}”.`, 'low', 'accessibility', 'Use headings to reflect document structure without skipping levels.');
+      add('a11y-heading-order', 'Heading hierarchy skips a level', `Heading level jumps from h${previous.level} to h${current.level}${current.text ? ` near “${current.text}”` : ''}.`, 'low', 'accessibility', 'Use headings to reflect document structure without skipping levels.');
       break;
     }
   }
@@ -190,10 +207,13 @@ async function lighthouseFindings(context: CheckContext, routes: string[], artif
         throttlingMethod: 'simulate',
       });
       if (!audit) continue;
-      const reportPath = path.join(context.artifactsDirectory, 'lighthouse', `${safeName(route)}.json`);
-      await mkdir(path.dirname(reportPath), { recursive: true });
-      await writeFile(reportPath, JSON.stringify(audit.lhr, null, 2));
-      artifacts.push(reportPath);
+      let reportPath: string | undefined;
+      if (context.config.privacy.storeArtifacts) {
+        reportPath = path.join(context.artifactsDirectory, 'lighthouse', `${safeName(route)}.json`);
+        await mkdir(path.dirname(reportPath), { recursive: true });
+        await writeFile(reportPath, JSON.stringify(audit.lhr, null, 2));
+        artifacts.push(reportPath);
+      }
       const categories = [
         ['performance', 'performance', context.config.web.lighthouse.performance],
         ['accessibility', 'accessibility', context.config.web.lighthouse.accessibility],
@@ -211,7 +231,7 @@ async function lighthouseFindings(context: CheckContext, routes: string[], artif
           category,
           confidence: 'high',
           source: 'lighthouse',
-          evidence: reportPath,
+          ...(reportPath ? { evidence: reportPath } : {}),
           remediation: `Address the highest-impact failed ${categoryId} audits and add a performance budget to CI.`,
           repairable: true,
           metadata: { route, score, threshold },
@@ -236,13 +256,17 @@ async function lighthouseFindings(context: CheckContext, routes: string[], artif
   return findings;
 }
 
-async function axeFindings(page: Page, route: string, viewport: string, axePath: string, standard: string): Promise<Finding[]> {
+async function axeFindings(page: Page, route: string, viewport: string, axePath: string, standard: string, includeNodeEvidence: boolean): Promise<Finding[]> {
   await page.addScriptTag({ path: axePath });
-  const violations = await page.evaluate(async ({ tags }) => {
+  const violations = await page.evaluate(async ({ tags, revealNodes }) => {
     const axe = (globalThis as unknown as { axe: { run: (options: unknown) => Promise<{ violations: AxeViolation[] }> } }).axe;
     const report = await axe.run({ runOnly: { type: 'tag', values: tags } });
-    return report.violations;
-  }, { tags: ['wcag2a', standard] });
+    if (revealNodes) return report.violations;
+    return report.violations.map((violation) => ({
+      ...violation,
+      nodes: violation.nodes.map((node) => ({ html: '', target: node.target })),
+    }));
+  }, { tags: ['wcag2a', standard], revealNodes: includeNodeEvidence }) as AxeViolation[];
   return violations.map((violation) => finding({
     id: `axe:${violation.id}:${route}:${viewport}`,
     title: violation.help,
@@ -251,7 +275,9 @@ async function axeFindings(page: Page, route: string, viewport: string, axePath:
     category: 'accessibility',
     confidence: 'high',
     source: 'axe-core',
-    evidence: violation.nodes.slice(0, 3).map((node) => `${node.target.join(' ')}: ${node.failureSummary ?? node.html}`).join('\n').slice(0, 2_000),
+    evidence: includeNodeEvidence
+      ? violation.nodes.slice(0, 3).map((node) => `${node.target.join(' ')}: ${node.failureSummary ?? node.html}`).join('\n').slice(0, 2_000)
+      : '[node content withheld by strict privacy mode]',
     remediation: `Follow the axe guidance for ${violation.id} and add a regression assertion.`,
     standards: violation.tags.filter((tag) => tag.startsWith('wcag')),
     helpUrl: violation.helpUrl,
@@ -274,7 +300,7 @@ async function compareScreenshot(actualPath: string, baselinePath: string, diffP
   return mismatched / (actualPng.width * actualPng.height);
 }
 
-function normalizeRoute(candidate: string, baseUrl: string): string | undefined {
+function normalizeRoute(candidate: string, baseUrl: string, stripQuery = false): string | undefined {
   try {
     const url = new URL(candidate, baseUrl);
     const base = new URL(baseUrl);
@@ -282,6 +308,7 @@ function normalizeRoute(candidate: string, baseUrl: string): string | undefined 
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
     if (/\b(logout|signout|delete|remove|destroy|unsubscribe)\b/i.test(url.pathname)) return undefined;
     url.hash = '';
+    if (stripQuery) url.search = '';
     return url.href;
   } catch {
     return undefined;
@@ -302,11 +329,11 @@ async function runPageAudit(
   const pageErrors = new Set<string>();
   const responseErrors = new Set<string>();
   page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.add(message.text().slice(0, 500));
+    if (message.type() === 'error') consoleErrors.add(context.config.privacy.mode === 'strict' ? '[console error content withheld]' : message.text().slice(0, 500));
   });
-  page.on('pageerror', (error) => pageErrors.add(error.message.slice(0, 500)));
+  page.on('pageerror', (error) => pageErrors.add(context.config.privacy.mode === 'strict' ? '[runtime error content withheld]' : error.message.slice(0, 500)));
   page.on('response', (response) => {
-    if (response.status() >= 400) responseErrors.add(`${response.status()} ${response.url()}`.slice(0, 700));
+    if (response.status() >= 400) responseErrors.add(context.config.privacy.mode === 'strict' ? String(response.status()) : `${response.status()} ${response.url()}`.slice(0, 700));
   });
 
   await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -326,9 +353,10 @@ async function runPageAudit(
     return [];
   }
   await page.waitForTimeout(300);
-  const heuristics = await collectHeuristics(page);
+  const includeContentEvidence = context.config.privacy.mode !== 'strict' && !context.config.privacy.redactEvidence;
+  const heuristics = await collectHeuristics(page, includeContentEvidence);
   findings.push(...heuristicFindings(route, `${browserName}/${viewport.name}`, heuristics));
-  findings.push(...await axeFindings(page, route, `${browserName}/${viewport.name}`, axePath, context.config.web.accessibilityStandard));
+  findings.push(...await axeFindings(page, route, `${browserName}/${viewport.name}`, axePath, context.config.web.accessibilityStandard, includeContentEvidence));
 
   await page.keyboard.press('Tab');
   const hasKeyboardFocus = await page.evaluate(() => document.activeElement !== document.body && document.activeElement !== document.documentElement);
@@ -369,13 +397,14 @@ async function runPageAudit(
     }));
   }
 
-  const screenshotName = `${safeName(route)}--${browserName}--${viewport.name}.png`;
-  const screenshotPath = path.join(context.artifactsDirectory, 'screenshots', screenshotName);
-  await mkdir(path.dirname(screenshotPath), { recursive: true });
-  await page.screenshot({ path: screenshotPath, fullPage: true, animations: 'disabled' });
-  artifacts.push(screenshotPath);
+  if (context.config.privacy.captureScreenshots) {
+    const screenshotName = `${safeName(route)}--${browserName}--${viewport.name}.png`;
+    const screenshotPath = path.join(context.artifactsDirectory, 'screenshots', screenshotName);
+    await mkdir(path.dirname(screenshotPath), { recursive: true });
+    await page.screenshot({ path: screenshotPath, fullPage: true, animations: 'disabled' });
+    artifacts.push(screenshotPath);
 
-  if (context.config.web.visualRegression && browserName === 'chromium') {
+    if (context.config.web.visualRegression && browserName === 'chromium') {
     const baselinePath = path.join(context.config.root, '.argus', 'baselines', screenshotName);
     if (!await exists(baselinePath) || context.config.web.updateSnapshots) {
       await mkdir(path.dirname(baselinePath), { recursive: true });
@@ -415,10 +444,13 @@ async function runPageAudit(
         }));
       }
     }
+    }
   }
 
   const links = await page.locator('a[href]').evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href));
-  return links.map((link) => normalizeRoute(link, context.config.web.baseUrl)).filter((link): link is string => Boolean(link));
+  return links
+    .map((link) => normalizeRoute(link, context.config.web.baseUrl, context.config.privacy.mode === 'strict'))
+    .filter((link): link is string => Boolean(link));
 }
 
 export async function webExperienceCheck(context: CheckContext): Promise<CheckResult> {
@@ -470,6 +502,25 @@ export async function webExperienceCheck(context: CheckContext): Promise<CheckRe
           timezoneId: 'UTC',
           serviceWorkers: 'block',
         });
+        if (context.config.privacy.mode === 'strict' && !context.config.privacy.allowExternalNetwork) {
+          const allowedOrigins = new Set([
+            new URL(context.config.web.baseUrl).origin,
+            ...context.config.privacy.allowedOrigins.map((origin) => new URL(origin).origin),
+          ]);
+          await contextBrowser.route('**/*', async (route) => {
+            const requestUrl = route.request().url();
+            if (/^(?:data|blob|about):/i.test(requestUrl)) {
+              await route.continue();
+              return;
+            }
+            try {
+              if (allowedOrigins.has(new URL(requestUrl).origin)) await route.continue();
+              else await route.abort('blockedbyclient');
+            } catch {
+              await route.abort('blockedbyclient');
+            }
+          });
+        }
         const queue = [context.config.web.baseUrl];
         const visited = new Set<string>();
         while (queue.length > 0 && visited.size < context.config.web.routeLimit) {

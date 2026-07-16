@@ -34,6 +34,7 @@ export async function runCommandCheck(
   }
 
   context.log(`Running ${name}: ${command}`);
+  const strictEnvironment = context.config.privacy.mode === 'strict';
   let child: ResultPromise | undefined;
   try {
     child = execaCommand(command, {
@@ -41,11 +42,22 @@ export async function runCommandCheck(
       shell: true,
       reject: false,
       timeout: context.config.execution.timeoutMs,
+      extendEnv: !strictEnvironment,
       ...(context.signal ? { cancelSignal: context.signal } : {}),
       env: {
+        ...(strictEnvironment ? {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          TMPDIR: process.env.TMPDIR,
+          LANG: process.env.LANG ?? 'C.UTF-8',
+        } : {}),
         CI: 'true',
         FORCE_COLOR: '0',
         ARGUS_QA: '1',
+        DO_NOT_TRACK: '1',
+        NEXT_TELEMETRY_DISABLED: '1',
+        GATSBY_TELEMETRY_DISABLED: '1',
+        NUXT_TELEMETRY_DISABLED: '1',
       },
     });
     const result = await child;

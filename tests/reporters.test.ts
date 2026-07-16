@@ -21,6 +21,7 @@ function report(root: string): RunReport {
     config: {
       version: 1, profile: 'god', qualityGate: { failOn: 'high', minimumScore: 90, allowSkippedRequiredChecks: false },
       execution: { trustProject: false, timeoutMs: 1000, concurrency: 1 }, commands: {},
+      privacy: { mode: 'strict', denyPaths: [], redactEvidence: true, captureScreenshots: false, storeArtifacts: false, allowExternalNetwork: false, allowedOrigins: [] },
       web: { enabled: false, baseUrl: 'http://localhost:3000', startCommand: null, routeLimit: 1, browsers: ['chromium'], viewports: [{ name: 'desktop', width: 1280, height: 800 }], accessibilityStandard: 'wcag22aa', visualRegression: false, updateSnapshots: false, lighthouse: { enabled: false, performance: 80, accessibility: 100, bestPractices: 90, seo: 85 } },
       api: { enabled: false, specification: 'auto', baseUrl: null, safeMethodsOnly: true },
       intelligence: { enabled: false, model: 'gpt-5.6-sol', reasoningEffort: 'xhigh', maximumFiles: 10, maximumScreenshots: 0 },

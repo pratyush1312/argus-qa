@@ -166,11 +166,19 @@ export async function discoverStack(root: string, additionalIgnoreGlobs: string[
     commands.build ??= './gradlew build -x test';
   }
 
-  const testFiles = files.filter((file) => /(^|\/)(__tests__\/|tests?\/|.*\.(test|spec)\.)/i.test(file));
-  const sourceFiles = files.filter((file) => {
-    const extension = path.extname(file).toLowerCase();
-    return extensions[extension] !== undefined && !testFiles.includes(file);
-  });
+  const testFiles: string[] = [];
+  const sourceFiles: string[] = [];
+  for (const file of files) {
+    const name = path.posix.basename(file);
+    if (/(^|\/)(__tests__\/|tests?\/|.*\.(test|spec)\.)/i.test(file)
+      || name.endsWith('_test.go')
+      || name.endsWith('_test.py')
+      || (name.startsWith('test_') && name.endsWith('.py'))) {
+      testFiles.push(file);
+    } else if (extensions[path.extname(name).toLowerCase()] !== undefined) {
+      sourceFiles.push(file);
+    }
+  }
   const apiSpecifications = files.filter((file) => /(^|\/)(openapi|swagger)(\.[\w-]+)?\.(ya?ml|json)$/i.test(file));
   const ciProviders: string[] = [];
   if (files.some((file) => file.startsWith('.github/workflows/'))) ciProviders.push('GitHub Actions');

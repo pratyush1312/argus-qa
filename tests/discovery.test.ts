@@ -58,4 +58,17 @@ describe('discoverStack', () => {
     expect(discovery.sourceFiles).toContain('main.py');
     expect(discovery.sourceFiles).not.toContain('transcripts/customer.py');
   });
+
+  it('separates colocated Go and pytest tests from similarly named source files', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'argus-discovery-'));
+    await mkdir(path.join(root, 'pkg'));
+    const tests = ['pkg/parser_test.go', 'test_api.py', 'pkg/model_test.py'];
+    const sources = ['pkg/contest.go', 'pkg/test_utils.go', 'testimony.py', 'pkg/model_test_helper.py'];
+    for (const file of [...tests, ...sources, 'pkg/ignored_test.go', 'test_data.json']) {
+      await writeFile(path.join(root, file), '');
+    }
+    const discovery = await discoverStack(root, ['pkg/ignored_test.go']);
+    expect(discovery.testFiles.sort()).toEqual(tests.sort());
+    expect(discovery.sourceFiles.sort()).toEqual(sources.sort());
+  });
 });

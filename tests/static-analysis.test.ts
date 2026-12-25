@@ -58,4 +58,14 @@ element.innerHTML = input;
     const check = await staticAnalysisCheck(await contextFor(root));
     expect(check.findings.some((item) => item.location?.path.includes('transcripts'))).toBe(false);
   });
+
+  it.each(['parser_test.go', 'test_api.py', 'model_test.py'])(
+    'does not report missing tests for a project containing %s',
+    async (file) => {
+      const root = await mkdtemp(path.join(os.tmpdir(), 'argus-hygiene-'));
+      await writeFile(path.join(root, file), '');
+      const check = await repositoryHygieneCheck(await contextFor(root));
+      expect(check.findings.map((item) => item.id)).not.toContain('hygiene-tests');
+    },
+  );
 });
